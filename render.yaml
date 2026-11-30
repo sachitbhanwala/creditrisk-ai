@@ -14,8 +14,14 @@ services:
         fromDatabase:
           name: creditrisk-ai-db
           property: connectionString
-      - key: APP_PASSWORD
+      - key: APP_SESSION_SECRET
         generateValue: true
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_ALLOWED_EMAILS
+        sync: false
       - key: MAX_BATCH_ROWS
         value: "25"
 

@@ -49,36 +49,95 @@ def test_postgres_migration_dataset_and_prediction_workflow(
 
 @pytest.mark.postgres
 def test_hosted_workspace_protects_ui_api_and_prediction_writes(monkeypatch, tmp_path):
-    from backend.app.hosted import create_hosted_app
+    from authlib.integrations.base_client import OAuthError
+    from fastapi.responses import RedirectResponse
+
+    from backend.app import hosted
+
+    class Google:
+        claims = {"email": "reviewer@example.com", "email_verified": True, "sub": "user-123"}
+
+        async def authorize_redirect(self, request, redirect_uri, *, prompt):
+            assert redirect_uri == "https://testserver/auth/google/callback"
+            assert prompt == "select_account"
+            request.session["test_state"] = "matching"
+            return RedirectResponse("https://accounts.google.com/")
+
+        async def authorize_access_token(self, request):
+            state = request.session.pop("test_state", None)
+            if not state or state != request.query_params.get("state"):
+                raise OAuthError("mismatching_state")
+            return {"id_token": "test-signed-identity", "userinfo": self.claims}
 
     url = os.getenv("TEST_DATABASE_URL")
     if not url:
         pytest.skip("Set TEST_DATABASE_URL to a dedicated PostgreSQL database")
     monkeypatch.setenv("DATABASE_URL", url.replace("postgresql+psycopg://", "postgresql://"))
-    monkeypatch.setenv("APP_PASSWORD", "ephemeral-local-test-password")
+    monkeypatch.setenv("APP_PUBLIC_URL", "https://testserver")
+    monkeypatch.setenv("APP_SESSION_SECRET", "test-only-session-key-with-32-characters")
+    monkeypatch.setenv("GOOGLE_ALLOWED_EMAILS", " Reviewer@Example.com ")
     monkeypatch.setenv("ARTIFACTS_DIR", "deploy/release")
     monkeypatch.setenv("FRONTEND_DIR", str(tmp_path))
     (tmp_path / "index.html").write_text('<div id="root"></div>')
+    (tmp_path / "sign-in.html").write_text(
+        Path("frontend/public/sign-in.html").read_text(encoding="utf-8")
+    )
     (tmp_path / "assets").mkdir()
     command.upgrade(Config("alembic.ini"), "head")
+    provider = Google()
+    monkeypatch.setattr(hosted, "google_client", lambda: provider)
 
-    with TestClient(create_hosted_app()) as client:
+    with TestClient(hosted.create_hosted_app(), base_url="https://testserver") as client:
         assert client.get("/health").json()["model_ready"] is True
-        for path in ("/", "/docs", "/api/v1/predictions", "/api/v1/model/sample"):
-            assert client.get(path).status_code == 401
-        auth = ("reviewer", "ephemeral-local-test-password")
-        assert client.get("/", auth=auth).status_code == 200
-        assert client.get("/performance", auth=auth).status_code == 200
-        sample = client.get("/api/v1/model/sample", auth=auth).json()
+        landing = client.get("/", follow_redirects=False)
+        assert landing.status_code == 303
+        assert landing.headers["location"] == "/login"
+        assert "Sign in with Google" in client.get("/login").text
+        for path in ("/docs", "/api/v1/predictions", "/api/v1/model/sample"):
+            result = client.get(path)
+            assert result.status_code == 401
+            assert "www-authenticate" not in result.headers
+
+        client.get("/auth/google", follow_redirects=False)
+        invalid = client.get("/auth/google/callback?state=wrong", follow_redirects=False)
+        assert invalid.headers["location"] == "/login?error=failed"
+
+        provider.claims = {**provider.claims, "email": "outsider@example.com"}
+        client.get("/auth/google", follow_redirects=False)
+        denied = client.get("/auth/google/callback?state=matching", follow_redirects=False)
+        assert denied.headers["location"] == "/login?error=unapproved"
+        assert client.get("/api/v1/predictions").status_code == 401
+
+        provider.claims = {
+            **provider.claims,
+            "email": "reviewer@example.com",
+            "email_verified": False,
+        }
+        client.get("/auth/google", follow_redirects=False)
+        unverified = client.get("/auth/google/callback?state=matching", follow_redirects=False)
+        assert unverified.headers["location"] == "/login?error=unapproved"
+
+        provider.claims = {**provider.claims, "email_verified": True}
+        client.get("/auth/google?next=/performance", follow_redirects=False)
+        accepted = client.get("/auth/google/callback?state=matching", follow_redirects=False)
+        assert accepted.headers["location"] == "/performance"
+        cookie = accepted.headers["set-cookie"].lower()
+        assert "__host-creditrisk-session=" in cookie
+        assert "httponly" in cookie and "secure" in cookie and "samesite=lax" in cookie
+        assert client.get("/performance").status_code == 200
+        sample = client.get("/api/v1/model/sample").json()
         cross_origin = client.post(
-            "/api/v1/predict", auth=auth, json=sample, headers={"Origin": "https://example.org"}
+            "/api/v1/predict", json=sample, headers={"Origin": "https://example.org"}
         )
         assert cross_origin.status_code == 403
         same_origin = client.post(
             "/api/v1/predict",
-            auth=auth,
             json=sample,
-            headers={"Origin": "http://testserver", "Sec-Fetch-Site": "same-origin"},
+            headers={"Origin": "https://testserver", "Sec-Fetch-Site": "same-origin"},
         )
         assert same_origin.status_code == 201, same_origin.text
         assert same_origin.json()["explanation"]["contributions"]
+
+        logout = client.post("/auth/logout", follow_redirects=False)
+        assert logout.headers["location"] == "/login"
+        assert client.get("/api/v1/predictions").status_code == 401

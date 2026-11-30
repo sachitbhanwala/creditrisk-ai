@@ -5,6 +5,11 @@ const root = '/api/v1'
 
 export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(root + path, options)
+  if (response.status === 401) {
+    const landing = new URL('/login', window.location.origin)
+    landing.searchParams.set('next', window.location.pathname)
+    window.location.assign(landing)
+  }
   if (!response.ok) {
     const payload = await response.json().catch(() => null)
     const message = payload?.error?.message || ('Request failed (' + response.status + ')')

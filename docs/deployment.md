@@ -30,12 +30,13 @@ python -m nbconvert --execute --to notebook --output-dir artifacts/eda notebooks
 
 The application is designed for a local single-reviewer demo. External deployment would require authentication, role-based access, TLS, policy controls for retention and audit immutability, rate limiting, secret management and outcome data. Store public or properly authorized data only.
 
-## Password-protected hosting on Render
+## Google sign-in on Render
 
 [Render](https://render.com/docs/blueprint-spec) builds `deploy/Dockerfile` from this repository. The Blueprint provisions the dashboard and API together, with a separate PostgreSQL database reachable over the provider's private network. The image serves the reviewed release checked in under `deploy/release`, and the start command runs Alembic after the database is available.
 
-- In Render, connect the GitHub repository and create a Blueprint from `render.yaml`.
-- Use `reviewer` as the username and the generated `APP_PASSWORD` as the password. Retrieve or rotate it in the service's **Environment** settings. Share the password privately with reviewers.
+- Create a **Web application** OAuth client in [Google Auth Platform](https://console.cloud.google.com/auth/clients). Register `https://creditrisk-ai-q9c5.onrender.com/auth/google/callback` as an authorized redirect URI. Choose an External audience if invited reviewers use different Google accounts.
+- Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and comma-separated `GOOGLE_ALLOWED_EMAILS` in the Render service's **Environment** settings. Render generates `APP_SESSION_SECRET` through the Blueprint. The app uses Render's external HTTPS URL as its origin. On another host, set `APP_PUBLIC_URL` to its HTTPS origin and register the matching callback.
+- Deploy after all four values are present. Open the hosted dashboard and choose **Sign in with Google**. Approved, verified Google accounts share the existing review workspace. The app requests identity and email only.
 - Render's free plan can sleep when idle and its free PostgreSQL database expires after 30 days. [Free tier limits](https://render.com/docs/free)
 - To update the model, promote a reviewed local release, run `python -m scripts.package_hosted_release`, commit the packaged artifacts, then trigger a deploy from Render. The image verifies the packaged model checksum on startup.
 

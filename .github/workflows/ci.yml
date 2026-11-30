@@ -56,11 +56,17 @@ jobs:
           docker compose --profile tools build
       - name: Test the hosted image at the free-tier memory limit
         env:
-          APP_PASSWORD: ephemeral-ci-hosted-password
+          APP_SESSION_SECRET: ephemeral-ci-session-secret-only-for-testing
+          GOOGLE_CLIENT_ID: ci-google-client-id
+          GOOGLE_CLIENT_SECRET: ci-google-secret
+          GOOGLE_ALLOWED_EMAILS: reviewer@example.com
+          APP_PUBLIC_URL: https://creditrisk-ci.example.com
         run: |
           docker build -f deploy/Dockerfile -t creditrisk-hosted:ci .
           docker run --detach --name creditrisk-hosted-ci --network host \
             --memory 512m --memory-swap 512m --env PORT=18080 \
-            --env "DATABASE_URL=$TEST_DATABASE_URL" --env APP_PASSWORD creditrisk-hosted:ci
+            --env "DATABASE_URL=$TEST_DATABASE_URL" --env APP_SESSION_SECRET \
+            --env GOOGLE_CLIENT_ID --env GOOGLE_CLIENT_SECRET --env GOOGLE_ALLOWED_EMAILS \
+            --env APP_PUBLIC_URL creditrisk-hosted:ci
           trap 'docker logs creditrisk-hosted-ci && docker rm -f creditrisk-hosted-ci' EXIT
           python -m scripts.smoke_hosted http://127.0.0.1:18080

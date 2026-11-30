@@ -1,6 +1,6 @@
 # CreditRisk AI
 
-The hosted dashboard requires reviewer credentials from the project owner. [Open the live dashboard](https://creditrisk-ai-q9c5.onrender.com/)
+The hosted dashboard is restricted to approved reviewers. [Open the live dashboard](https://creditrisk-ai-q9c5.onrender.com/)
 
 CreditRisk AI estimates **next-month credit card payment default** from six historical statements. It combines a reproducible training pipeline, calibrated inference with SHAP, and a local review workspace. The review categories help prioritize a human review queue. Qualified reviewers retain decision responsibility. This is an educational prototype for a 2005 Taiwanese card cohort.
 

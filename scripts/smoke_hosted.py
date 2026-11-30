@@ -1,68 +1,53 @@
-"""Check the hosted frontend, authentication and reviewed model."""
+"""Verify hosted readiness and the Google sign-in gate."""
 
 import argparse
 import json
-import os
+import ssl
 import time
-from base64 import b64encode
-from urllib.error import URLError
-from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, build_opener
+
+import certifi
 
 
-def fetch(root: str, path: str, *, authorization: str | None = None, payload=None):
-    headers = {"Authorization": authorization} if authorization else {}
-    if payload is not None:
-        headers["Content-Type"] = "application/json"
-    data = json.dumps(payload).encode() if payload is not None else None
-    with urlopen(Request(root + path, data=data, headers=headers), timeout=90) as response:
-        return response.status, response.read()
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("url")
-    args = parser.parse_args()
-    root = args.url.rstrip("/")
+    root = parser.parse_args().url.rstrip("/")
+    trust = ssl.create_default_context()
+    trust.load_verify_locations(certifi.where())
+    browser = build_opener(NoRedirect(), HTTPSHandler(context=trust))
     for _ in range(60):
         try:
-            _, body = fetch(root, "/health")
-            if json.loads(body).get("model_ready"):
-                break
+            with browser.open(root + "/health", timeout=10) as response:
+                if json.load(response).get("model_ready"):
+                    break
         except (URLError, ValueError):
             pass
         time.sleep(2)
     else:
         raise SystemExit("Hosted API did not reach model readiness")
 
-    try:
-        fetch(root, "/")
-    except URLError as exc:
-        if getattr(exc, "code", None) != 401 or "Basic" not in exc.headers.get(
-            "WWW-Authenticate", ""
-        ):
-            raise
-    else:
-        raise SystemExit("Hosted dashboard did not challenge an unauthenticated request")
+    for path, expected in [("/", 303), ("/api/v1/predictions", 401)]:
+        try:
+            with browser.open(root + path, timeout=20):
+                raise SystemExit(f"{path} is accessible without signing in")
+        except HTTPError as exc:
+            if exc.code != expected or "WWW-Authenticate" in exc.headers:
+                raise
+            if path == "/" and exc.headers.get("Location") != "/login":
+                raise SystemExit("Dashboard did not redirect to the sign-in page")
 
-    secret = os.environ.get("APP_PASSWORD")
-    if secret:
-        authorization = "Basic " + b64encode(f"reviewer:{secret}".encode()).decode()
-        _, html = fetch(root, "/performance", authorization=authorization)
-        assert b'<div id="root">' in html
-        _, sample = fetch(root, "/api/v1/model/sample", authorization=authorization)
-        status, body = fetch(
-            root, "/api/v1/predict", authorization=authorization, payload=json.loads(sample)
-        )
-        prediction = json.loads(body)
-        assert status == 201
-        assert 0 < prediction["probability"] < 1
-        assert prediction["explanation"]["contributions"]
-        _, saved = fetch(
-            root, f"/api/v1/predictions/{prediction['id']}", authorization=authorization
-        )
-        assert json.loads(saved)["id"] == prediction["id"]
-        print(f"Authenticated prediction persisted with model {prediction['model_version']}.")
-    print("Hosted readiness and access verified.")
+    with browser.open(root + "/login", timeout=20) as page:
+        assert b"Sign in with Google" in page.read()
+    with browser.open(root + "/google-sign-in.png", timeout=20) as image:
+        assert image.read(8) == b"\x89PNG\r\n\x1a\n"
+    print("Hosted readiness, Google sign-in page and private API verified.")
 
 
 if __name__ == "__main__":

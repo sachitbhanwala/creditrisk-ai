@@ -1,6 +1,6 @@
 import {
   Activity, BarChart3, BookOpen, ChevronDown, ClipboardList, FileSpreadsheet, LayoutDashboard,
-  ListChecks, Menu, ShieldCheck, X,
+  ListChecks, LogOut, Menu, ShieldCheck, X,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -13,6 +13,8 @@ import { Monitoring } from './pages/Monitoring'
 import { Overview } from './pages/Overview'
 import { Performance } from './pages/Performance'
 import './styles.css'
+
+const hosted = !['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
 
 const groups = [
   { label: 'Workspace', links: [
@@ -60,9 +62,9 @@ function App() {
           <span>Workspace</span><ChevronDown size={14} className="breadcrumb-separator" />
           <strong>{current?.label || 'Overview'}</strong>
         </div>
-        <span className="workspace-pill"><i /> {
-          ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname) ? 'Local workspace' : 'Hosted workspace'
-        }</span>
+        {hosted ? <form method="post" action="/auth/logout">
+          <button className="button"><LogOut size={15} /> Sign out</button>
+        </form> : <span className="workspace-pill"><i /> Local workspace</span>}
       </header>
       <main id="main-content" tabIndex={-1} className="main-content">
         <Routes>
