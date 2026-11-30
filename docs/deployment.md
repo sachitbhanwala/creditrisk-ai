@@ -29,3 +29,14 @@ python -m nbconvert --execute --to notebook --output-dir artifacts/eda notebooks
 ```
 
 The application is designed for a local single-reviewer demo. External deployment would require authentication, role-based access, TLS, policy controls for retention and audit immutability, rate limiting, secret management and outcome data. Store public or properly authorized data only.
+
+## Password-protected hosting on Render
+
+[Render](https://render.com/docs/blueprint-spec) builds `deploy/Dockerfile` from this repository. The Blueprint provisions the dashboard and API together, with a separate PostgreSQL database reachable over the provider's private network. The image serves the reviewed release checked in under `deploy/release`, and the start command runs Alembic after the database is available.
+
+- In Render, connect the GitHub repository and create a Blueprint from `render.yaml`.
+- Use `reviewer` as the username and the generated `APP_PASSWORD` as the password. Retrieve or rotate it in the service's **Environment** settings. Share the password privately with reviewers.
+- Render's free plan can sleep when idle and its free PostgreSQL database expires after 30 days. [Free tier limits](https://render.com/docs/free)
+- To update the model, promote a reviewed local release, run `python -m scripts.package_hosted_release`, commit the packaged artifacts, then trigger a deploy from Render. The image verifies the packaged model checksum on startup.
+
+The public health check reports database availability and model readiness. The dashboard, API and interactive API documentation require authentication. Hosted batch uploads accept up to 25 rows per request.

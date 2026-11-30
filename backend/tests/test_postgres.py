@@ -45,3 +45,40 @@ def test_postgres_migration_dataset_and_prediction_workflow(
                 prepared_rows
             )
             assert session.scalar(select(AuditLog).where(AuditLog.prediction_id == result["id"]))
+
+
+@pytest.mark.postgres
+def test_hosted_workspace_protects_ui_api_and_prediction_writes(monkeypatch, tmp_path):
+    from backend.app.hosted import create_hosted_app
+
+    url = os.getenv("TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("Set TEST_DATABASE_URL to a dedicated PostgreSQL database")
+    monkeypatch.setenv("DATABASE_URL", url.replace("postgresql+psycopg://", "postgresql://"))
+    monkeypatch.setenv("APP_PASSWORD", "ephemeral-local-test-password")
+    monkeypatch.setenv("ARTIFACTS_DIR", "deploy/release")
+    monkeypatch.setenv("FRONTEND_DIR", str(tmp_path))
+    (tmp_path / "index.html").write_text('<div id="root"></div>')
+    (tmp_path / "assets").mkdir()
+    command.upgrade(Config("alembic.ini"), "head")
+
+    with TestClient(create_hosted_app()) as client:
+        assert client.get("/health").json()["model_ready"] is True
+        for path in ("/", "/docs", "/api/v1/predictions", "/api/v1/model/sample"):
+            assert client.get(path).status_code == 401
+        auth = ("reviewer", "ephemeral-local-test-password")
+        assert client.get("/", auth=auth).status_code == 200
+        assert client.get("/performance", auth=auth).status_code == 200
+        sample = client.get("/api/v1/model/sample", auth=auth).json()
+        cross_origin = client.post(
+            "/api/v1/predict", auth=auth, json=sample, headers={"Origin": "https://example.org"}
+        )
+        assert cross_origin.status_code == 403
+        same_origin = client.post(
+            "/api/v1/predict",
+            auth=auth,
+            json=sample,
+            headers={"Origin": "http://testserver", "Sec-Fetch-Site": "same-origin"},
+        )
+        assert same_origin.status_code == 201, same_origin.text
+        assert same_origin.json()["explanation"]["contributions"]

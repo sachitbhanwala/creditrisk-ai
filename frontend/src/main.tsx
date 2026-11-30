@@ -60,7 +60,9 @@ function App() {
           <span>Workspace</span><ChevronDown size={14} className="breadcrumb-separator" />
           <strong>{current?.label || 'Overview'}</strong>
         </div>
-        <span className="workspace-pill"><i /> Local workspace</span>
+        <span className="workspace-pill"><i /> {
+          ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname) ? 'Local workspace' : 'Hosted workspace'
+        }</span>
       </header>
       <main id="main-content" tabIndex={-1} className="main-content">
         <Routes>
