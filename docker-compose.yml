@@ -1,0 +1,94 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-creditrisk}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Create .env and set a local PostgreSQL password}
+      POSTGRES_DB: ${POSTGRES_DB:-creditrisk}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 4s
+      retries: 15
+
+  mlflow:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: trainer
+    command: ["mlflow", "server", "--host", "0.0.0.0", "--port", "5000", "--workers", "1",
+              "--backend-store-uri", "sqlite:////mlflow/tracking.db",
+              "--artifacts-destination", "/mlflow/artifacts",
+              "--allowed-hosts", "mlflow,mlflow:5000,localhost:5000,127.0.0.1:5000"]
+    ports: ["127.0.0.1:5000:5000"]
+    volumes:
+      - mlflow_data:/mlflow
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:5000/health', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 25
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: runtime
+    environment: &app_environment
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-creditrisk}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-creditrisk}
+      ARTIFACTS_DIR: /app/artifacts
+      CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
+      MAX_BATCH_BYTES: ${MAX_BATCH_BYTES:-262144}
+      MAX_BATCH_ROWS: ${MAX_BATCH_ROWS:-200}
+      MONITORING_DAYS: ${MONITORING_DAYS:-30}
+      MONITORING_SAMPLE_LIMIT: ${MONITORING_SAMPLE_LIMIT:-5000}
+      PSI_MIN_OBSERVATIONS: ${PSI_MIN_OBSERVATIONS:-100}
+      PSI_WARNING: ${PSI_WARNING:-0.1}
+      PSI_CRITICAL: ${PSI_CRITICAL:-0.25}
+    ports: ["127.0.0.1:8000:8000"]
+    volumes:
+      - ./artifacts:/app/artifacts:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 25
+
+  frontend:
+    build: ./frontend
+    ports: ["127.0.0.1:5173:80"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 4s
+      retries: 10
+
+  trainer:
+    profiles: ["tools"]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: trainer
+    environment:
+      <<: *app_environment
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+    volumes:
+      - ./data:/app/data
+      - ./artifacts:/app/artifacts
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mlflow:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  mlflow_data:

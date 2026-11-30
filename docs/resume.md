@@ -1,0 +1,3 @@
+# Résumé description
+
+Built CreditRisk AI, an end-to-end credit card default decision-support prototype using Python, FastAPI, PostgreSQL, MLflow and React. Processed 30,000 public UCI records and compared four calibrated classifiers using grouped stratification and validation-only selection. The selected random forest achieved **0.782 ROC-AUC**, **0.549 PR-AUC** and **0.134 Brier score** on 4,450 held-out records. Implemented individual and CSV batch inference, SHAP explanations, PostgreSQL prediction and audit persistence, validation-gated model promotion, and PSI-based data drift monitoring.

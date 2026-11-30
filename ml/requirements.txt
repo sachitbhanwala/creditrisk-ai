@@ -1,0 +1,7 @@
+-r ../backend/requirements.txt
+mlflow==3.5.1
+matplotlib==3.10.7
+seaborn==0.13.2
+xlrd==2.0.2
+pyarrow==21.0.0
+certifi==2026.11.20

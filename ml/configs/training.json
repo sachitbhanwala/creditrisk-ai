@@ -1,0 +1,14 @@
+{
+  "seed": 42,
+  "cv_folds": 3,
+  "false_positive_cost": 1.0,
+  "false_negative_cost": 4.0,
+  "risk_rule": {
+    "lower_negative_quantile": 0.25,
+    "upper_positive_quantile": 0.8
+  },
+  "promotion": {"minimum_roc_auc": 0.65, "maximum_brier": 0.18},
+  "shap_background_size": 24,
+  "shap_evaluation_size": 180,
+  "shap_permutations": 2
+}
